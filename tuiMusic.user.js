@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         tuiMusic — YouTube → OBS
 // @namespace    https://github.com/pashtetusss777/tuiMusic
-// @version      3.1.0
+// @version      3.1.1
 // @description  SoundCloud, Яндекс Музыка и YouTube Music автоматически. YouTube — только выбранный ролик.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*

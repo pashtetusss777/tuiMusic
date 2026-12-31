@@ -106,10 +106,13 @@ test('macOS retries when Spotify changes track during a snapshot',()=>{
   let index=0;
   const item={id:()=>String(index),name:()=>`Track ${index}`,artist:()=>{index=1;return 'Artist 1'},
     artworkUrl:()=>'',duration:()=>120000};
-  const context={ObjC:{import(){}},$:{NSRunningApplication:{runningApplicationsWithBundleIdentifier:
-    ()=>({count:1,objectAtIndex:()=>({processIdentifier:42})})}},
+  const apps=[];
+  const context={ObjC:{import(){},unwrap:value=>value.js},$:{NSRunningApplication:{runningApplicationsWithBundleIdentifier:
+    ()=>({js:apps})}},
     Application:()=>({playerState:()=>'playing',currentTrack:item,playerPosition:()=>7})};
   vm.runInNewContext(readFileSync('src/media/spotify.js','utf8'),context);
+  assert.deepEqual(JSON.parse(context.run()),{pid:0,track:null});
+  apps.push({processIdentifier:42});
   const {pid,track}=JSON.parse(context.run());
   assert.equal(pid,42);
   assert.equal(track.title,'Track 1');

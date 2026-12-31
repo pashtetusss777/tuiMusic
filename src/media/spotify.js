@@ -1,9 +1,9 @@
 // JavaScript for Automation (osascript). Avoid launching Spotify when closed.
 function run() {
   ObjC.import('AppKit');
-  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.spotify.client');
-  if (!apps.count) return JSON.stringify({pid:0,track:null});
-  const pid = apps.objectAtIndex(0).processIdentifier;
+  const apps = ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.spotify.client'));
+  if (!apps.length) return JSON.stringify({pid:0,track:null});
+  const pid = Number(apps[0].processIdentifier);
   const app = Application(pid);
   for (let attempt=0; attempt<2; attempt++) {
     const state = app.playerState();
