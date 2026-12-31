@@ -47,7 +47,7 @@ http://127.0.0.1:17834/
 |---|---|
 | Windows 11 x64 | `tuiMusic.exe` и [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Для сборок MSVC из GitHub Actions нужен [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Если в архиве есть DLL, оставь её рядом с EXE. |
 | Linux x64 | Графическая сессия с D-Bus, GTK 3 и WebKitGTK 4.1. Для спектра Spotify — PipeWire ≥ 0.3.65 или PulseAudio ≥ 15. Для трея — поддержка StatusNotifierItem. |
-| macOS 14.2+ · Apple Silicon | Экспериментальная поддержка. Архив появится после успешной проверки сборки. Для Spotify нужны разрешения «Автоматизация» и захват системного аудио. |
+| macOS 14.2+ · Intel и Apple Silicon | Распакуй `tuiMusic-macos-universal.zip`, перенеси `tuiMusic.app` в «Программы» и открой. Для Spotify нужны разрешения «Автоматизация» и захват системного аудио. Приложение подписано локально, без нотариального заверения Apple. |
 
 <details>
 <summary>Linux · запуск на Ubuntu 24.04</summary>
