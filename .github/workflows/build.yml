@@ -19,8 +19,8 @@ jobs:
             package: windows-x64
           - os: ubuntu-24.04
             package: linux-x64
-          - os: macos-15
-            package: macos-arm64
+          - os: macos-15-intel
+            package: macos-universal
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -36,6 +36,11 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: cargo +stable test --release --locked
       - run: cargo +stable build --release --locked
+      - name: Build Apple Silicon binary
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add --toolchain stable aarch64-apple-darwin
+          cargo +stable build --release --locked --target aarch64-apple-darwin
       - name: Package
         shell: bash
         run: |
@@ -46,12 +51,13 @@ jobs:
               cp target/release/tuiMusic.exe assets/WebView2-LICENSE.txt 'Как запустить.txt' dist/
               ;;
             macOS)
-              test "$(uname -m)" = arm64
               mkdir -p dist/tuiMusic.app/Contents/MacOS
               cp assets/Info.plist dist/tuiMusic.app/Contents/
-              cp target/release/tuiMusic dist/tuiMusic.app/Contents/MacOS/
+              binary=dist/tuiMusic.app/Contents/MacOS/tuiMusic
+              lipo -create target/release/tuiMusic target/aarch64-apple-darwin/release/tuiMusic -output "$binary"
+              lipo "$binary" -verify_arch x86_64 arm64
               codesign --force --sign - dist/tuiMusic.app
-              codesign --verify dist/tuiMusic.app
+              codesign --verify --all-architectures dist/tuiMusic.app
               ;;
             Linux)
               cp target/release/tuiMusic dist/
