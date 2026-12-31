@@ -1,0 +1,6 @@
+/target/
+/dist/
+/*.exe
+/*.dll
+*.exe.WebView2/
+.DS_Store

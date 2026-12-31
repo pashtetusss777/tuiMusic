@@ -1,0 +1,71 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            package: windows-x64
+          - os: ubuntu-24.04
+            package: linux-x64
+          - os: macos-15
+            package: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.2'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libdbus-1-dev
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable test --release --locked
+      - run: cargo +stable build --release --locked
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          cp LICENSE assets/OFL.txt tuiMusic.user.js dist/
+          case "$RUNNER_OS" in
+            Windows)
+              cp target/release/tuiMusic.exe assets/WebView2-LICENSE.txt 'Как запустить.txt' dist/
+              ;;
+            macOS)
+              test "$(uname -m)" = arm64
+              mkdir -p dist/tuiMusic.app/Contents/MacOS
+              cp assets/Info.plist dist/tuiMusic.app/Contents/
+              cp target/release/tuiMusic dist/tuiMusic.app/Contents/MacOS/
+              codesign --force --sign - dist/tuiMusic.app
+              codesign --verify dist/tuiMusic.app
+              ;;
+            Linux)
+              cp target/release/tuiMusic dist/
+              ;;
+          esac
+          cd dist
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            tar czf ../tuiMusic-${{ matrix.package }}.tar.gz *
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            ditto -c -k . ../tuiMusic-${{ matrix.package }}.zip
+          else
+            powershell.exe -NoProfile -Command 'Compress-Archive -Path * -DestinationPath ../tuiMusic-${{ matrix.package }}.zip'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuiMusic-${{ matrix.package }}
+          path: tuiMusic-${{ matrix.package }}.*
+          if-no-files-found: error

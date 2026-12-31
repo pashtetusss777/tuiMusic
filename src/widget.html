@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>tuiMusic</title>
+<style>
+@font-face { font-family:"JetBrains Mono"; src:url(/font.woff2) format("woff2"); font-weight:700; font-display:swap }
+@property --a { syntax:"<color>"; inherits:true; initial-value:#70f5cf }
+@property --b { syntax:"<color>"; inherits:true; initial-value:#8c91ff }
+@property --bg { syntax:"<color>"; inherits:true; initial-value:rgba(7,9,13,.95) }
+* { box-sizing:border-box }
+body { margin:0; overflow:hidden; user-select:none; font:700 16px "JetBrains Mono",monospace; font-variant-ligatures:none; color:#f8fafc }
+main { position:absolute; width:600px; height:120px; transform-origin:0 0; transition:--a .6s,--b .6s,--bg .6s }
+#card,#idle { position:absolute; inset:0; background:var(--bg); transition:opacity .32s; opacity:0 }
+.gradient #card { background:linear-gradient(110deg,color-mix(in srgb,var(--b) 14%,var(--bg)),var(--bg) 48%,color-mix(in srgb,var(--bg) 28%,rgba(3,5,9,.96))) }
+.active #card,.window:not(.active) #idle { opacity:1 }
+.window { cursor:move }
+#art { position:absolute; left:12px; top:12px; width:96px; height:96px; background:#0a1018; overflow:hidden }
+#art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none }
+#art svg { position:absolute; inset:25%; width:50%; fill:var(--a) }
+#art:has(img) svg { display:none }
+#spectrum { position:absolute; left:123px; top:0; width:462px; height:84px }
+header { position:absolute; left:123px; top:12px; color:var(--a); font-size:12px; letter-spacing:1.45px; line-height:14px }
+.row { position:absolute; left:123px; width:462px; overflow:hidden; white-space:nowrap; text-shadow:0 1px 4px #000,0 0 9px #080a0f }
+.row span { display:inline-block; padding-right:2px }
+#title { top:29px; font-size:23px; line-height:29px; letter-spacing:-.65px }
+#artist { top:60px; font-size:16px; line-height:21px; color:var(--a) }
+footer { position:absolute; bottom:12px; left:123px; right:15px; display:flex; gap:11px; align-items:center;
+  font-size:15px; line-height:18px; font-weight:bold }
+#duration { color:#bcc3ce }
+#rail { flex:1; height:8px; background:#ffffff27; mask-image:repeating-linear-gradient(90deg,black 0 4px,transparent 4px 6px) }
+#fill { height:100%; background:linear-gradient(90deg,var(--b),var(--a)); width:0 }
+#idle { display:flex; align-items:center; padding:0 31px }
+#idle strong { font-size:24px }
+#idle small { display:block; font-size:14px; color:#b0bec9; margin-top:6px }
+</style>
+<main>
+  <section id="idle"><div><strong>Жду музыку</strong>
+  <small>ПКМ → меню и адрес для OBS</small></div></section>
+  <section id="card">
+    <canvas id="spectrum" width="924" height="168"></canvas>
+    <div id="art">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v12.6A4 4 0 1 0 11 19V8h8V3Z"/></svg>
+    </div>
+    <header id="status"></header>
+    <div class="row" id="title"><span></span></div>
+    <div class="row" id="artist"><span></span></div>
+    <footer><span id="elapsed"></span><div id="rail"><div id="fill"></div></div><span id="duration"></span></footer>
+  </section>
+</main>
+<script>
+const $ = s=>document.querySelector(s), root=$('main'), art=$('#art');
+const params=new URLSearchParams(location.search);
+const desktop=params.has('window');
+root.classList.toggle('window', desktop);
+root.classList.toggle('gradient',params.has('gradient'));
+if (desktop) {
+  const host=window.chrome?.webview ?? window.ipc;
+  onmousedown=e=>{ if(e.button===0) host?.postMessage('drag') };
+  oncontextmenu=e=>{ e.preventDefault(); host?.postMessage('menu') };
+}
+onresize=()=>root.style.transform=`scale(${Math.min(innerWidth/600,innerHeight/120)})`;
+onresize();
+const gfx=$('#spectrum').getContext('2d');
+gfx.scale(2,2);
+const pixels=document.createElement('canvas');
+pixels.width=pixels.height=48;
+const sample=pixels.getContext('2d',{willReadFrequently:true});
+function applyCoverColor(image){
+  const w=image.naturalWidth,h=image.naturalHeight,size=Math.min(w,h);
+  sample.clearRect(0,0,48,48);
+  sample.drawImage(image,(w-size)/2,(h-size)/2,size,size,0,0,48,48);
+  const data=sample.getImageData(0,0,48,48).data;
+  const groups=[];
+  let dominant;
+  // Count similar shades together, giving gray and saturated pixels equal weight.
+  for(let i=0;i<data.length;i+=4){
+    if(data[i+3]<128)continue;
+    const r=data[i],g=data[i+1],b=data[i+2];
+    const key=(r>>5)*64+(g>>5)*8+(b>>5);
+    const group=groups[key]??={count:0,r:0,g:0,b:0};
+    group.r+=r; group.g+=g; group.b+=b; group.count++;
+    if(!dominant || group.count>dominant.count)dominant=group;
+  }
+  if(!dominant)return resetColors();
+  const mean=g=>[g.r,g.g,g.b].map(v=>v/g.count);
+  const rgb=mean(dominant);
+  const max=Math.max(1,...rgb);
+  const bg=rgb.map(v=>Math.round(v*Math.min(.8,50/max)));
+  const accent=rgb.map(v=>Math.round(165+v*90/max));
+  const second=groups.filter(g=>g.count>=12 && mean(g).some((v,i)=>Math.abs(v-rgb[i])>70))
+    .sort((a,b)=>b.count-a.count)[0];
+  const other=second ? mean(second) : rgb;
+  const scale=Math.max(1,...other);
+  const start=other.map(v=>Math.round(72+v*175/scale));
+  root.style.setProperty('--bg',`rgb(${bg.join(' ')} / .95)`);
+  root.style.setProperty('--a',`rgb(${accent.join(' ')})`);
+  root.style.setProperty('--b',`rgb(${start.join(' ')})`);
+}
+let coverKey='';
+function resetColors(){
+  for(const name of ['--a','--b','--bg'])root.style.removeProperty(name);
+}
+function setArt(url,key){
+  coverKey=key;
+  const clear=()=>{
+    if(key!==coverKey)return;
+    art.querySelectorAll('img').forEach(img=>img.remove());
+    resetColors();
+  };
+  if(!url)return clear();
+  const picture=new Image();
+  picture.alt='';
+  picture.crossOrigin='anonymous';
+  picture.onload=()=>{
+    if(key!==coverKey)return;
+    if(picture.crossOrigin)applyCoverColor(picture);
+    else resetColors();
+    const previous=art.querySelectorAll('img');
+    art.append(picture);
+    const fade=picture.animate([{opacity:0},{opacity:1}],{duration:480,easing:'ease-in-out'});
+    fade.onfinish=()=>previous.forEach(img=>img.remove());
+  };
+  picture.onerror=()=>{
+    if(key!==coverKey)return;
+    picture.onerror=clear;
+    picture.removeAttribute('crossorigin');
+    picture.src=url;
+  };
+  picture.src=url;
+}
+function row(id,text){
+  const el=$(id+' span');
+  if(el.textContent===text)return;
+  el.getAnimations().forEach(a=>a.cancel());
+  el.textContent=text;
+  const overflow=el.offsetWidth-el.parentElement.clientWidth;
+  if(overflow<=0)return;
+  const duration=4000+overflow*35;
+  el.animate([{transform:'translateX(0)'},{transform:'translateX(0)',offset:2000/duration},
+    {transform:`translateX(-${overflow}px)`,offset:1-2000/duration},{transform:`translateX(-${overflow}px)`}],
+    {duration,iterations:Infinity,direction:'alternate'});
+}
+const clock=v=>{
+  const s=Math.floor(Math.max(v,0)), pad=n=>String(n).padStart(2,'0');
+  return (s>=3600?Math.floor(s/3600)+':':'')+pad(Math.floor(s/60)%60)+':'+pad(s%60);
+};
+let track=null, bars=[], received=0, lastDraw=0, peak=.55, lastClock='';
+const levels=new Float32Array(28);
+function draw(now){
+  requestAnimationFrame(draw);
+  if(!track || now-lastDraw<12)return;
+  const dt=Math.min(.06,(now-lastDraw)/1000);
+  lastDraw=now;
+  const t=track;
+  const pos=t.position+(t.playing?(now-received)*t.rate/1000:0);
+  const time=clock(t.duration?Math.min(pos,t.duration):pos);
+  if(lastClock!==time){ $('#elapsed').textContent=lastClock=time }
+  $('#fill').style.width=t.duration?Math.min(100,pos/t.duration*100)+'%':'0';
+  gfx.clearRect(0,0,462,84);
+  peak=Math.max(.24,peak*Math.exp(-dt*.36),Math.max(0,...bars)/100);
+  gfx.fillStyle='#fff';
+  for(let i=0;i<levels.length;i++){
+    const value=Math.max(bars[i*2]||0,bars[i*2+1]||0)/100;
+    const target=Math.pow(value/peak,1.45);
+    // Exponential attack/release in seconds keeps the same motion at 30 and 60 fps.
+    const delta=target-levels[i];
+    levels[i]+=delta*(1-Math.exp(-dt/(delta>0 ? .037 : .155)));
+    const h=levels[i]*74;
+    const x=i*16.5;
+    gfx.globalAlpha=.13+.58*Math.min(1,Math.max(0,(i-6)/14));
+    gfx.fillRect(x,84-h,11,h);
+  }
+}
+requestAnimationFrame(draw);
+function update(frame){
+  const t=frame.track;
+  const previous=track;
+  if(track?.source!==t?.source || track?.title!==t?.title){
+    levels.fill(0); peak=.55;
+  }
+  track=t; bars=frame.bars; received=performance.now();
+  root.classList.toggle('active',!!t);
+  if(!t)return;
+  if(previous && previous.title===t.title && previous.artist===t.artist && previous.cover===t.cover &&
+    previous.playing===t.playing && previous.source===t.source && previous.duration===t.duration)return;
+  const key=JSON.stringify([t.title,t.artist,t.cover]);
+  if(key!==coverKey) setArt(t.cover,key);
+  row('#title',t.title);
+  row('#artist',t.artist);
+  $('#status').textContent=t.playing?'▶ NOW PLAYING':'Ⅱ PAUSED';
+  $('#duration').textContent=t.duration?clock(t.duration):'LIVE';
+  $('#rail').style.visibility=t.duration?'visible':'hidden';
+}
+let events,timeout;
+function connect(){
+  const reconnecting=!!events;
+  events=new EventSource('/events');
+  // Reload the embedded design when the app restarts while OBS stays open.
+  if(reconnecting)events.onopen=()=>location.reload();
+  events.onmessage=e=>{
+    clearTimeout(timeout);
+    timeout=setTimeout(disconnect,4000);
+    update(JSON.parse(e.data));
+  };
+  events.onerror=disconnect;
+}
+function disconnect(){
+  clearTimeout(timeout);
+  events.close();
+  update({track:null,bars:[]});
+  setTimeout(connect,1400);
+}
+document.fonts.load('700 23px "JetBrains Mono"').catch(()=>{}).then(connect);
+</script>
+</html>
