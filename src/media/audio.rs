@@ -18,20 +18,49 @@ pub fn listen(state: Shared) {
     let converter = OutputConverterConfig::new(format, DitherMode::None);
     loop {
         thread::sleep(Duration::from_millis(750));
-        if !state.lock().unwrap().spotify_active() {
-            continue;
-        }
-        let Ok(target) = Discovery::new().find_app("Spotify", ProcessScope::Tree, OnRootExit::Stop)
-        else {
-            continue;
+        let pid = {
+            let players = state.lock().unwrap();
+            if !players.spotify_active() {
+                continue;
+            }
+            players.spotify_pid
         };
+        let discovery = Discovery::new();
+        let target = match pid {
+            Some(pid) => discovery
+                .process(pid, ProcessScope::Tree, OnRootExit::Stop)
+                .ok(),
+            None => discovery.applications(true, false).ok().and_then(|apps| {
+                let mut matches = apps.into_iter().filter(|app| {
+                    app.name()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("spotify"))
+                        || app
+                            .executable_path()
+                            .is_some_and(|s| s.rsplit('/').next() == Some("spotify"))
+                });
+                let app = matches.next()?;
+                if matches.next().is_some() {
+                    return None;
+                }
+                app.with_scope(ProcessScope::Tree)
+                    .with_on_root_exit(OnRootExit::Stop)
+                    .ok()
+            }),
+        };
+        let Some(target) = target else { continue };
         let config = request(vec![target]).with_output_converter(Some(converter.clone()));
         let Ok(mut stream) = CaptureManager::open(config) else {
             continue;
         };
         let mut fft = Spectrum::new();
         let mut samples = [0; super::HOP * 4];
-        while state.lock().unwrap().spotify_active() {
+        loop {
+            {
+                let players = state.lock().unwrap();
+                if !players.spotify_active() || players.spotify_pid != pid {
+                    break;
+                }
+            }
             let Ok(read) = stream.read_into(&mut samples, super::HOP, Duration::from_millis(250))
             else {
                 break;

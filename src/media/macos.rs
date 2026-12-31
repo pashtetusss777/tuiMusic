@@ -1,71 +1,62 @@
-use crate::Shared;
+use crate::{players::Track, Shared};
 use std::{
-    io::{BufRead, BufReader, Write},
     process::{Command, Stdio},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-// Keep one Automation interpreter alive. EOF on the parent pipe ends the helper.
-const SCRIPT: &str = r#"
-ObjC.import('AppKit');
-const input = $.NSFileHandle.fileHandleWithStandardInput;
-const output = $.NSFileHandle.fileHandleWithStandardOutput;
-const id = 'com.spotify.client';
-function snapshot() {
-    if (!$.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).count) return null;
-    const app = Application(id);
-    const track = app.currentTrack;
-    const title = track.name();
-    if (!title) return null;
-    return {source:'spotify', title, artist:track.artist() || '', cover:track.artworkUrl() || '',
-            position:app.playerPosition() || 0, duration:track.duration()/1000 || 0,
-            rate:1, playing:app.playerState() === 'playing'};
+#[derive(serde::Deserialize)]
+struct Snapshot {
+    pid: u32,
+    track: Option<Track>,
 }
-while (input.availableData.length) {
-    let data = null;
-    try { data = snapshot(); } catch (_) {}
-    output.writeData($(JSON.stringify(data) + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
-}
-"#;
 
-#[test]
-fn automation_returns_json_without_spotify() {
+// One request per helper: no persistent stdin pipe, and a stalled Apple event
+// cannot block future updates. Missing replies leave the last session to expire.
+fn snapshot() -> Option<Snapshot> {
     let mut child = Command::new("/usr/bin/osascript")
-        .args(["-l", "JavaScript", "-e", SCRIPT])
-        .stdin(Stdio::piped())
+        .args(["-l", "JavaScript", "-e", include_str!("spotify.js")])
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(b"\n").unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    serde_json::from_slice::<Option<crate::players::Track>>(&out.stdout).unwrap();
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let output = child.wait_with_output().ok()?;
+                return serde_json::from_slice(&output.stdout).ok();
+            }
+            Ok(Some(_)) => return None,
+            Ok(None) if start.elapsed() < Duration::from_secs(8) => {
+                thread::sleep(Duration::from_millis(25))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 pub fn watch(state: Shared) {
     loop {
-        let Ok(mut child) = Command::new("/usr/bin/osascript")
-            .args(["-l", "JavaScript", "-e", SCRIPT])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-        else {
-            eprintln!("tuiMusic: cannot run osascript");
-            return;
-        };
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
-        let mut input = child.stdin.take().unwrap();
-        while input.write_all(b"\n").is_ok() {
-            let mut line = String::new();
-            if !matches!(reader.read_line(&mut line), Ok(1..)) {
-                break;
+        let mut delay = 1500;
+        if let Some(data) = snapshot() {
+            if data.track.is_some() {
+                delay = 650;
             }
-            super::publish(&state, serde_json::from_str(&line).ok());
-            thread::sleep(Duration::from_millis(500));
+            super::publish(&state, data.track, (data.pid != 0).then_some(data.pid));
         }
-        drop(input);
-        let _ = child.wait();
-        thread::sleep(Duration::from_secs(2));
+        thread::sleep(Duration::from_millis(delay));
+    }
+}
+
+#[test]
+fn automation_returns_json() {
+    let result = snapshot().expect("Spotify automation did not return JSON");
+    if result.pid == 0 {
+        assert!(result.track.is_none())
     }
 }

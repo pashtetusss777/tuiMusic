@@ -26,7 +26,8 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.2'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - run: node --test tests/browser.test.cjs
       - name: Install Linux libraries
         if: runner.os == 'Linux'
         run: |
@@ -58,13 +59,13 @@ jobs:
           esac
           cd dist
           if [[ "$RUNNER_OS" == Linux ]]; then
-            tar czf ../tuiMusic-${{ matrix.package }}.tar.gz *
+            tar czf ../tuiMusic-${{ matrix.package }}.tar.gz --transform='s,^,tuiMusic-linux-x64/,' *
           elif [[ "$RUNNER_OS" == macOS ]]; then
             ditto -c -k . ../tuiMusic-${{ matrix.package }}.zip
           else
             powershell.exe -NoProfile -Command 'Compress-Archive -Path * -DestinationPath ../tuiMusic-${{ matrix.package }}.zip'
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: tuiMusic-${{ matrix.package }}
           path: tuiMusic-${{ matrix.package }}.*

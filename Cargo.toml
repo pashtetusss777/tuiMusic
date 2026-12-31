@@ -1,6 +1,6 @@
 [package]
 name = "tui-music"
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
 description = "TUI-style music widget for OBS — cover art, track info and live spectrum on one 600×120 card"
 license = "MIT"
@@ -25,7 +25,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange",
     "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory",
     "Win32_System_LibraryLoader", "Win32_System_WinRT", "Win32_System_Ole",
-    "Win32_System_Threading", "Win32_UI_HiDpi"
+    "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_UI_HiDpi"
 ] }
 
 [target.'cfg(unix)'.dependencies]

@@ -180,7 +180,10 @@ function update(frame){
   }
   track=t; bars=frame.bars; received=performance.now();
   root.classList.toggle('active',!!t);
-  if(!t)return;
+  if(!t){
+    if(previous)setArt('','');
+    return;
+  }
   if(previous && previous.title===t.title && previous.artist===t.artist && previous.cover===t.cover &&
     previous.playing===t.playing && previous.source===t.source && previous.duration===t.duration)return;
   const key=JSON.stringify([t.title,t.artist,t.cover]);

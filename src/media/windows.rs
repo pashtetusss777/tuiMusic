@@ -7,7 +7,10 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use wasapi::{AudioClient, Direction, SampleType, StreamMode, WasapiError, WaveFormat};
+use wasapi::{
+    AudioClient, DeviceEnumerator, Direction, SampleType, SessionState, StreamMode, WasapiError,
+    WaveFormat,
+};
 use windows::{
     core::Result,
     Media::Control::{
@@ -20,6 +23,7 @@ use windows::{
         Foundation::CloseHandle,
         System::{
             Diagnostics::ToolHelp::*,
+            RemoteDesktop::ProcessIdToSessionId,
             WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
         },
     },
@@ -136,6 +140,7 @@ pub fn watch(state: Shared) {
                         Update {
                             id: "spotify".into(),
                             sequence: 0,
+                            resumes: 0,
                             track,
                             bars: None,
                         },
@@ -153,6 +158,8 @@ pub fn watch(state: Shared) {
 fn root_pid() -> Option<u32> {
     let mut processes = Vec::new();
     unsafe {
+        let mut current = 0;
+        ProcessIdToSessionId(std::process::id(), &mut current).ok()?;
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
         let mut item = PROCESSENTRY32W {
             dwSize: size_of::<PROCESSENTRY32W>() as u32,
@@ -165,7 +172,10 @@ fn root_pid() -> Option<u32> {
                 .iter()
                 .position(|c| *c == 0)
                 .unwrap_or(item.szExeFile.len());
+            let mut session = 0;
             if String::from_utf16_lossy(&item.szExeFile[..len]).eq_ignore_ascii_case("spotify.exe")
+                && ProcessIdToSessionId(item.th32ProcessID, &mut session).is_ok()
+                && session == current
             {
                 processes.push((item.th32ProcessID, item.th32ParentProcessID));
             }
@@ -173,10 +183,59 @@ fn root_pid() -> Option<u32> {
         }
         let _ = CloseHandle(snapshot);
     }
-    processes
+    let roots: Vec<_> = processes
         .iter()
-        .find(|(_, parent)| !processes.iter().any(|(pid, _)| pid == parent))
+        .filter(|(_, parent)| !processes.iter().any(|(pid, _)| pid == parent))
         .map(|p| p.0)
+        .collect();
+    if roots.len() <= 1 {
+        return roots.first().copied();
+    }
+    let devices = DeviceEnumerator::new()
+        .ok()?
+        .get_device_collection(&Direction::Render)
+        .ok()?;
+    let mut active = Vec::new();
+    for device in &devices {
+        let Ok(sessions) = device
+            .and_then(|d| d.get_iaudiosessionmanager())
+            .and_then(|m| m.get_audiosessionenumerator())
+        else {
+            continue;
+        };
+        for i in 0..sessions.get_count().unwrap_or_default() {
+            let Ok(control) = sessions.get_session(i) else {
+                continue;
+            };
+            if matches!(control.get_state(), Ok(SessionState::Active)) {
+                if let Ok(pid) = control.get_process_id() {
+                    active.push(pid);
+                }
+            }
+        }
+    }
+    active_root(&processes, &active)
+}
+
+fn active_root(processes: &[(u32, u32)], active: &[u32]) -> Option<u32> {
+    let mut selected = None;
+    for &pid in active {
+        let mut cursor = pid;
+        for _ in 0..processes.len() {
+            let Some(&(_, parent)) = processes.iter().find(|p| p.0 == cursor) else {
+                break;
+            };
+            if !processes.iter().any(|p| p.0 == parent) {
+                if selected.is_some_and(|root| root != cursor) {
+                    return None;
+                }
+                selected = Some(cursor);
+                break;
+            }
+            cursor = parent;
+        }
+    }
+    selected
 }
 
 fn capture(
@@ -225,7 +284,14 @@ pub fn listen(state: Shared) {
     loop {
         if state.lock().unwrap().spotify_active() {
             if let Some(pid) = root_pid() {
+                let mut checked = Instant::now();
                 let _ = capture(pid, |bars| {
+                    if checked.elapsed() >= Duration::from_secs(2) {
+                        if root_pid() != Some(pid) {
+                            return false;
+                        }
+                        checked = Instant::now();
+                    }
                     let mut p = state.lock().unwrap();
                     if !p.spotify_active() {
                         return false;
@@ -242,6 +308,13 @@ pub fn listen(state: Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_only_one_active_spotify_tree() {
+        let processes = [(1, 0), (2, 1), (3, 2), (4, 0), (5, 4)];
+        assert_eq!(active_root(&processes, &[99, 5]), Some(4));
+        assert_eq!(active_root(&processes, &[2, 3]), Some(1));
+        assert_eq!(active_root(&processes, &[3, 5]), None);
+    }
     #[test]
     #[ignore = "requires local Spotify"]
     fn local_spotify() {

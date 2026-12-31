@@ -17,6 +17,8 @@ pub struct Track {
 pub struct Update {
     pub id: String,
     pub sequence: u64,
+    #[serde(default)]
+    pub resumes: u64,
     pub track: Option<Track>,
     pub bars: Option<Vec<u8>>,
 }
@@ -38,24 +40,31 @@ impl Update {
                 .as_ref()
                 .is_none_or(|b| b.len() == 56 && b.iter().all(|x| *x <= 100))
             && self.track.as_ref().is_none_or(|t| {
-                matches!(t.source.as_str(), "youtube" | "ytmusic")
+                let covers: &[&str] = match t.source.as_str() {
+                    "youtube" | "ytmusic" => &[
+                        "https://i.ytimg.com/",
+                        "https://i1.ytimg.com/",
+                        "https://lh3.googleusercontent.com/",
+                        "https://lh3.ggpht.com/",
+                    ],
+                    "soundcloud" => &["https://i1.sndcdn.com/", "https://i2.sndcdn.com/"],
+                    "yandex" => &[
+                        "https://avatars.yandex.net/",
+                        "https://avatars.mds.yandex.net/",
+                        "https://avatars.yandex.ru/",
+                    ],
+                    _ => return false,
+                };
+                t.rate > 0.
                     && !t.title.is_empty()
                     && t.title.len() <= 2048
                     && t.artist.len() <= 2048
                     && t.cover.len() <= 2048
                     && t.position >= 0.
                     && t.duration >= 0.
-                    && t.rate > 0.
                     && t.rate <= 16.
                     && (t.cover.is_empty()
-                        || [
-                            "https://i.ytimg.com/",
-                            "https://i1.ytimg.com/",
-                            "https://lh3.googleusercontent.com/",
-                            "https://lh3.ggpht.com/",
-                        ]
-                        .iter()
-                        .any(|prefix| t.cover.starts_with(prefix)))
+                        || covers.iter().any(|prefix| t.cover.starts_with(prefix)))
             })
     }
 }
@@ -66,6 +75,7 @@ struct Player {
     started: Option<Instant>,
     paused: Instant,
     sequence: u64,
+    resumes: u64,
     bars: Vec<u8>,
     sampled: Instant,
 }
@@ -75,6 +85,8 @@ pub struct Players {
     sessions: HashMap<String, Player>,
     selected: Option<String>,
     pub cover: Vec<u8>,
+    #[cfg(unix)]
+    pub spotify_pid: Option<u32>,
 }
 
 #[derive(Serialize, Default)]
@@ -97,6 +109,7 @@ impl Players {
             started: None,
             paused: now,
             sequence: 0,
+            resumes: 0,
             bars: vec![],
             sampled: now,
         });
@@ -105,9 +118,10 @@ impl Players {
         }
         let playing = u.track.as_ref().is_some_and(|t| t.playing);
         let previous = p.track.as_ref().is_some_and(|t| t.playing);
-        if playing && !previous {
+        if playing && (!previous || u.resumes > p.resumes) {
             p.started = Some(now)
         }
+        p.resumes = u.resumes;
         if !playing && previous {
             p.paused = now
         }
@@ -181,6 +195,71 @@ impl Players {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn browser_sources_and_artwork_hosts() {
+        let mut u = Update {
+            id: "ecb3ac79-2341-45a6-9147-cd4cda186f03".into(),
+            sequence: 1,
+            resumes: 0,
+            bars: Some(vec![20; 56]),
+            track: None,
+        };
+        for (site, host) in [
+            ("soundcloud", "i1.sndcdn.com"),
+            ("yandex", "avatars.yandex.net"),
+            ("yandex", "avatars.mds.yandex.net"),
+            ("ytmusic", "lh3.googleusercontent.com"),
+            ("youtube", "i.ytimg.com"),
+        ] {
+            u.track = Some(Track {
+                source: site.into(),
+                title: "song".into(),
+                rate: 1.,
+                cover: format!("https://{host}/a"),
+                ..Default::default()
+            });
+            assert!(u.from_browser());
+            u.track.as_mut().unwrap().cover = format!("https://{host}.example.org/a");
+            assert!(!u.from_browser());
+        }
+        u.track.as_mut().unwrap().source = "spotify".into();
+        u.track.as_mut().unwrap().cover.clear();
+        assert!(!u.from_browser());
+    }
+
+    #[test]
+    fn browser_resume_survives_skipped_pause_and_spotify_poll_gap() {
+        let mut p = Players::default();
+        let now = Instant::now();
+        let update = |id: &str, sequence, resumes| Update {
+            id: id.into(),
+            sequence,
+            resumes,
+            bars: None,
+            track: Some(Track {
+                source: id.into(),
+                playing: true,
+                ..Default::default()
+            }),
+        };
+        p.update(update("yandex", 1, 0), now);
+        p.update(update("spotify", 0, 0), now + Duration::from_millis(100));
+        p.update(update("yandex", 2, 0), now + Duration::from_millis(200));
+        assert_eq!(
+            p.frame(now + Duration::from_millis(250))
+                .track
+                .unwrap()
+                .source,
+            "spotify"
+        );
+        p.update(update("yandex", 3, 1), now + Duration::from_millis(300));
+        p.update(update("spotify", 0, 0), now + Duration::from_secs(2));
+        assert_eq!(
+            p.frame(now + Duration::from_secs(2)).track.unwrap().source,
+            "yandex"
+        );
+    }
     #[test]
     fn selection_and_timeout() {
         let mut p = Players::default();
@@ -189,6 +268,7 @@ mod tests {
         let update = |name: &str, n, on| Update {
             id: name.into(),
             sequence: n,
+            resumes: 0,
             bars: None,
             track: Some(Track {
                 source: name.into(),

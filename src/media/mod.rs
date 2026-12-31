@@ -23,7 +23,7 @@ pub use audio::listen;
 
 /// Publish one metadata snapshot for the local player session.
 #[cfg(unix)]
-fn publish(state: &Shared, mut track: Option<crate::players::Track>) {
+fn publish(state: &Shared, mut track: Option<crate::players::Track>, pid: Option<u32>) {
     if let Some(t) = &mut track {
         // Spotify's Linux client sometimes sends the old open.spotify.com image URL.
         if let Some(id) = t.cover.strip_prefix("https://open.spotify.com/image/") {
@@ -37,10 +37,13 @@ fn publish(state: &Shared, mut track: Option<crate::players::Track>) {
             t.cover.clear();
         }
     }
-    state.lock().unwrap().update(
+    let mut players = state.lock().unwrap();
+    players.spotify_pid = pid;
+    players.update(
         crate::players::Update {
             id: "spotify".into(),
             sequence: 0,
+            resumes: 0,
             track,
             bars: None,
         },

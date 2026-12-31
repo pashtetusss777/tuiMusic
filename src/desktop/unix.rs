@@ -13,7 +13,11 @@ use tray_icon::{
     Icon, TrayIconBuilder,
 };
 #[cfg(target_os = "linux")]
-use {gtk::prelude::Cast, tao::platform::unix::WindowExtUnix, wry::WebViewBuilderExtUnix};
+use {
+    gtk::prelude::Cast,
+    tao::platform::unix::{EventLoopWindowTargetExtUnix, WindowExtUnix},
+    wry::WebViewBuilderExtUnix,
+};
 
 pub fn already_running() {
     eprintln!("tuiMusic: локальный порт 17834 занят.");
@@ -63,6 +67,10 @@ pub fn run() {
         ("copy", "Скопировать адрес для OBS"),
         ("exit", "Выход"),
     ] {
+        #[cfg(target_os = "linux")]
+        if id == "top" && events.is_wayland() {
+            continue;
+        }
         menu.append(&MenuItem::with_id(id, label, true, None))
             .unwrap();
     }
