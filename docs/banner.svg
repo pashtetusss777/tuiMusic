@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="name">
+  <title id="name">[tuiMusic] — Now playing widget for OBS</title>
+  <defs>
+    <radialGradient id="sky" cx="79%" cy="74%" r="57%">
+      <stop stop-color="#6e397b"/><stop offset=".42" stop-color="#292451"/><stop offset="1" stop-color="#0e0e22"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffda9d"/><stop offset=".5" stop-color="#ffa48d"/><stop offset="1" stop-color="#db549d"/>
+    </linearGradient>
+    <linearGradient id="spectrum" x2="1" y2="0">
+      <stop stop-color="#7775cb"/><stop offset=".45" stop-color="#bcadff"/><stop offset=".78" stop-color="#ffc0ae"/><stop offset="1" stop-color="#ff907e"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M0 1H2" stroke="#c1bdfc" stroke-opacity=".18" stroke-width="2"/>
+    </pattern>
+    <pattern id="progress" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="7" height="10" fill="white"/>
+    </pattern>
+    <mask id="rail"><rect x="70" y="300" width="1140" height="10" fill="url(#progress)"/></mask>
+    <clipPath id="disc"><circle cx="993" cy="169" r="115"/></clipPath>
+    <path id="spark" d="M-7 0H7M0-7V7" stroke-width="2" stroke="#ddd9ff"/>
+  </defs>
+  <rect width="1280" height="360" fill="url(#sky)"/>
+  <rect width="1280" height="360" fill="url(#grid)"/>
+  <g clip-path="url(#disc)" fill="url(#sun)">
+    <path d="M870 54h246v88H870z M870 145h246v17H870z M870 166h246v15H870z M870 186h246v13H870z M870 205h246v11H870z M870 224h246v9H870z M870 242h246v7H870z"/>
+  </g>
+  <use href="#spark" x="805" y="81"/><use href="#spark" x="1168" y="129"/>
+  <g fill="#e1dcff"><circle cx="760" cy="146" r="2"/><circle cx="867" cy="114" r="2.5"/><circle cx="1096" cy="51" r="2"/><circle cx="1222" cy="75" r="2.5"/></g>
+  <path fill="#292150" d="M600 280l188-105 93 47 64-32 113 56 154-88 68 35v167H600z"/>
+  <path fill="#111126" d="M552 279l198-64 92 19 90-26 72 26 153-38 123 26v138H552z"/>
+  <path fill="#0e0e22" d="M0 273h600l218-38 159 32 185-31 118 18v106H0z"/>
+  <path fill="url(#spectrum)" d="M664 264v-12h13v12z M684 264v-26h13v26z M704 264v-45h13v45z M724 264v-31h13v31z M744 264v-58h13v58z M764 264v-82h13v82z M784 264v-43h13v43z M804 264v-105h13v105z M824 264v-61h13v61z M844 264v-46h13v46z M864 264v-74h13v74z M884 264v-30h13v30z M904 264v-19h13v19z M924 264v-42h13v42z M944 264v-27h13v27z M964 264v-49h13v49z M984 264v-34h13v34z M1004 264v-16h13v16z M1024 264v-26h13v26z M1044 264v-57h13v57z M1064 264v-38h13v38z M1084 264v-78h13v78z M1104 264v-97h13v97z M1124 264v-63h13v63z M1144 264v-49h13v49z M1164 264v-31h13v31z M1184 264v-18h13v18z M1204 264v-7h13v7z"/>
+  <g font-family="'JetBrains Mono', 'DejaVu Sans Mono', monospace" font-weight="700">
+    <path fill="#ffb38f" d="M74 56l16 10-16 10z"/>
+    <text x="105" y="74" font-size="21" letter-spacing="3.5" fill="#c6bcff">NOW PLAYING</text>
+    <text x="54" y="185" font-size="100" letter-spacing="-5" fill="#b9afff">[<tspan fill="#faf8ff">tuiMusic</tspan>]</text>
+    <text x="70" y="248" font-size="28" letter-spacing=".5" fill="#c6c6e5">Music widget for OBS Studio</text>
+  </g>
+  <g mask="url(#rail)">
+    <rect x="70" y="300" width="1140" height="10" fill="#38374d"/>
+    <rect x="70" y="300" width="750" height="10" fill="url(#spectrum)"/>
+  </g>
+</svg>
